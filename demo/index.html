@@ -69,7 +69,8 @@
     await restored.recover(recoveryPhrase)
     const publicKeyLength = restored.publicKey.length;
     const address = await restored.address;
-    const encryptedBackup = await restored.export(generateSecurePassword());
+    const backupPassword = generateSecurePassword();
+    const encryptedBackup = await restored.export(backupPassword);
 
     const template = html`
     <h1>MultiWallet</h1>

@@ -20,6 +20,8 @@ export const PQ_SCHEME = "ML-DSA-87:v1";
 export const PQ_ADDRESS_PREFIX = "lfc-pq1:";
 export const PQ_PUBLIC_KEY_BYTES = 2592;
 export const PQ_SIGNATURE_BYTES = 4627;
+export const PQ_WALLET_PROFILE_FORMAT = "leofcoin:pq-wallet-profile";
+export const PQ_WALLET_PROFILE_VERSION = 1;
 
 const BACKUP_FORMAT = "leofcoin:pq-wallet";
 const BACKUP_VERSION = 1;
@@ -70,6 +72,17 @@ type WalletBackup = {
   network: typeof PQ_NETWORK;
   accountIndex: number;
   seed: Uint8Array;
+};
+
+export type PqWalletProfile = {
+  format: typeof PQ_WALLET_PROFILE_FORMAT;
+  version: typeof PQ_WALLET_PROFILE_VERSION;
+  network: typeof PQ_NETWORK;
+  scheme: typeof PQ_SCHEME;
+  accountIndex: number;
+  walletId: string;
+  address: string;
+  encryptedBackup: string;
 };
 
 function assertAccountIndex(value: number): void {
@@ -124,6 +137,65 @@ function parseBackup(value: string): WalletBackup {
     throw new TypeError("Invalid PQ wallet backup");
 
   return { ...record, seed: hexToBytes(record.seed) } as WalletBackup;
+}
+
+function parsePqWalletProfile(value: unknown): PqWalletProfile {
+  let parsed = value;
+  if (typeof value === "string") {
+    if (value.length > 16000)
+      throw new TypeError("Invalid PQ wallet profile");
+    try {
+      parsed = JSON.parse(value);
+    } catch (error) {
+      throw new TypeError("Invalid PQ wallet profile", { cause: error });
+    }
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+    throw new TypeError("Invalid PQ wallet profile");
+
+  const record = parsed as Record<string, unknown>;
+  if (
+    Object.keys(record).sort().join(",") !==
+      "accountIndex,address,encryptedBackup,format,network,scheme,version,walletId" ||
+    record.format !== PQ_WALLET_PROFILE_FORMAT ||
+    record.version !== PQ_WALLET_PROFILE_VERSION ||
+    record.network !== PQ_NETWORK ||
+    record.scheme !== PQ_SCHEME ||
+    typeof record.accountIndex !== "number" ||
+    typeof record.walletId !== "string" ||
+    typeof record.address !== "string" ||
+    typeof record.encryptedBackup !== "string" ||
+    record.encryptedBackup.length === 0 ||
+    record.encryptedBackup.length > 8192
+  )
+    throw new TypeError("Invalid PQ wallet profile");
+
+  assertAccountIndex(record.accountIndex);
+  if (
+    record.address.length !==
+      PQ_ADDRESS_PREFIX.length + PQ_PUBLIC_KEY_BYTES * 2 ||
+    !record.address.startsWith(PQ_ADDRESS_PREFIX) ||
+    !/^[0-9a-f]+$/.test(record.address.slice(PQ_ADDRESS_PREFIX.length))
+  )
+    throw new TypeError("Invalid PQ wallet profile");
+
+  const publicKey = hexToBytes(record.address.slice(PQ_ADDRESS_PREFIX.length));
+  if (
+    publicKey.length !== PQ_PUBLIC_KEY_BYTES ||
+    record.walletId !== `lfc-pq-id-v1-${bytesToHex(sha256(publicKey))}`
+  )
+    throw new TypeError("Invalid PQ wallet profile identity");
+
+  return {
+    format: PQ_WALLET_PROFILE_FORMAT,
+    version: PQ_WALLET_PROFILE_VERSION,
+    network: PQ_NETWORK,
+    scheme: PQ_SCHEME,
+    accountIndex: record.accountIndex,
+    walletId: record.walletId,
+    address: record.address,
+    encryptedBackup: record.encryptedBackup,
+  };
 }
 
 async function encryptBackup(password: string, payload: string): Promise<string> {
@@ -405,10 +477,42 @@ export default class PqWallet {
     return encryptBackup(password, payload);
   }
 
+  async exportProfile(password: string): Promise<PqWalletProfile> {
+    return {
+      format: PQ_WALLET_PROFILE_FORMAT,
+      version: PQ_WALLET_PROFILE_VERSION,
+      network: this.network,
+      scheme: this.scheme,
+      accountIndex: this.#accountIndex,
+      walletId: this.id,
+      address: this.selectedAccount,
+      encryptedBackup: await this.export(password),
+    };
+  }
+
   async import(password: string, encrypted: string): Promise<void> {
     assertBackupPassword(password);
     this.#assertUnlocked();
     await this.#restore(password, encrypted);
+  }
+
+  async importProfile(password: string, value: unknown): Promise<void> {
+    assertBackupPassword(password);
+    this.#assertUnlocked();
+    const profile = parsePqWalletProfile(value);
+    const candidate = new PqWallet(profile.accountIndex);
+    try {
+      await candidate.import(password, profile.encryptedBackup);
+      if (
+        candidate.accountIndex !== profile.accountIndex ||
+        candidate.id !== profile.walletId ||
+        candidate.selectedAccount !== profile.address
+      )
+        throw new TypeError("Encrypted PQ wallet backup does not match its profile");
+      this.#adopt(candidate);
+    } finally {
+      candidate.destroy();
+    }
   }
 
   async lock(password: string): Promise<void> {
@@ -468,6 +572,25 @@ export default class PqWallet {
     } finally {
       derived.fill(0);
     }
+  }
+
+  #adopt(candidate: PqWallet): void {
+    this.#clearPrivateMaterial();
+    this.#seed = candidate.#seed;
+    candidate.#seed = undefined;
+    this.#publicKey = candidate.#publicKey;
+    candidate.#publicKey = undefined;
+    this.#secretKey = candidate.#secretKey;
+    candidate.#secretKey = undefined;
+    this.#selectedAccount = candidate.#selectedAccount;
+    candidate.#selectedAccount = undefined;
+    this.#id = candidate.#id;
+    candidate.#id = undefined;
+    this.#accountIndex = candidate.#accountIndex;
+    this.#chainId = undefined;
+    this.#encrypted = candidate.#encrypted;
+    candidate.#encrypted = undefined;
+    this.locked = false;
   }
 
   async #restore(password: string, encrypted: string): Promise<void> {

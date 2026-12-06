@@ -32,12 +32,15 @@ wallet.bindChainId(chainId);
 const address = await wallet.address;
 const signature = await wallet.sign(transactionDigest);
 const valid = await wallet.verify(signature, transactionDigest);
-const backup = await wallet.export(generateSecurePassword());
+const backupPassword = generateSecurePassword();
+const backup = await wallet.export(backupPassword);
 ```
 
 The `leofcoin:pq` network must validate ML-DSA-87 signatures. Classical
 network names such as `leofcoin`, `bitcoin`, and `ethereum` are rejected by
-the default wallet.
+the default wallet. Save `backupPassword` in a password manager or another
+secure place; do not generate it inline and discard it, or the encrypted
+backup cannot be opened later.
 
 ## Legacy classical wallet
 
@@ -60,10 +63,11 @@ entropy (24 words), then derives classical BIP32/secp256k1 keys.
 12 characters; it must be identical during recovery. The same minimum applies
 to legacy wallet encryption and backup passwords.
 
-`generateSecurePassword()` creates a 32-character password using
-`crypto.getRandomValues` (192 bits of entropy). It accepts a custom length from
+`generateSecurePassword()` creates a 64-character password using
+`crypto.getRandomValues` (384 bits of entropy). It accepts a custom length from
 12 to 1024 characters and throws if secure randomness is unavailable; it never
-falls back to `Math.random()`.
+falls back to `Math.random()`. Store the generated password securely; it is
+intentionally too long to memorize.
 
 The default wallet does not expose BIP32 account/address derivation, WIF, or
 MultiWIF. Use the legacy subpath only for existing classical chains and
@@ -115,6 +119,31 @@ The password passed to `export()`, `import()`, `lock()`, or `unlock()` protects
 the encrypted backup using scrypt (N=2^15, r=8, p=1) and AES-256-GCM. Use a
 unique, high-entropy password; a password meeting only the 12-character
 minimum can still be guessable.
+
+## Host passkey unlock
+
+`PqWallet` stays independent of browser credentials. A host can use a
+WebAuthn-PRF passkey to encrypt its local copy of the wallet password, then use
+that password to import the encrypted PQ profile:
+
+```js
+const profile = await wallet.exportProfile(backupPassword);
+await walletStore.put('identity', JSON.stringify(profile));
+
+// After the host's passkey flow returns the locally unwrapped password:
+const restored = new PqWallet(profile.accountIndex);
+await restored.importProfile(passkeyResult.password, profile);
+restored.bindChainId(chainId);
+```
+
+The profile contains a stable public `walletId`, address, account index, and
+the encrypted backup; it does not contain the plaintext password or recovery
+phrase. Passkey enrollment must verify the password by importing the profile,
+and the host should bind the passkey envelope to the complete serialized
+profile. A passkey only unwraps the local password; it is not an ML-DSA
+transaction signer or a substitute for keeping the LFR2 recovery phrase and
+backup password safe.
+
 The `leofcoin:pq` chain must use ML-DSA-87 validation and accommodate its
 larger public keys and signatures. Making this wallet PQ does not upgrade
 classical chain consensus, transport encryption, or BLS/DKG/ECDH components;

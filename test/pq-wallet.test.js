@@ -204,4 +204,67 @@ test("encrypted PQ backups round-trip account indices and locking clears signing
   }
 });
 
+test("PQ wallet profiles bind an encrypted backup to its public identity", async () => {
+  const password = "profile backup password";
+  const source = new PqWallet(8);
+  const other = new PqWallet(2);
+  const restored = new PqWallet();
+  const unchangedSeed = randomBytes(64);
+  const unchanged = PqWallet.fromSeed(unchangedSeed, 2);
+  unchangedSeed.fill(0);
+  try {
+    await source.generate();
+    await other.generate();
+    const profile = await source.exportProfile(password);
+    assert.deepEqual(
+      Object.keys(profile).sort(),
+      [
+        "accountIndex",
+        "address",
+        "encryptedBackup",
+        "format",
+        "network",
+        "scheme",
+        "version",
+        "walletId",
+      ],
+    );
+    assert.equal(profile.walletId, source.id);
+    assert.equal(profile.address, source.selectedAccount);
+    assert.equal(profile.accountIndex, 8);
+    assert.equal(JSON.stringify(profile).includes(password), false);
+
+    await restored.importProfile(password, JSON.stringify(profile));
+    assert.equal(restored.id, source.id);
+    assert.equal(restored.selectedAccount, source.selectedAccount);
+    assert.equal(restored.accountIndex, source.accountIndex);
+
+    const originalIdentity = unchanged.id;
+    const originalAddress = unchanged.selectedAccount;
+    await assert.rejects(
+      unchanged.importProfile("wrong profile backup password", profile),
+    );
+    assert.equal(unchanged.id, originalIdentity);
+    assert.equal(unchanged.selectedAccount, originalAddress);
+
+    const otherProfile = await other.exportProfile(password);
+    await assert.rejects(
+      unchanged.importProfile(password, {
+        ...profile,
+        accountIndex: otherProfile.accountIndex,
+        walletId: otherProfile.walletId,
+        address: otherProfile.address,
+      }),
+      /does not match its profile/,
+    );
+    assert.equal(unchanged.id, originalIdentity);
+    assert.equal(unchanged.selectedAccount, originalAddress);
+  } finally {
+    source.destroy();
+    other.destroy();
+    restored.destroy();
+    unchanged.destroy();
+  }
+});
+
 
