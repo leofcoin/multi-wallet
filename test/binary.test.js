@@ -309,9 +309,10 @@ test('BIP32 chain codes survive MultiWIF and encrypted wallet exports', async ()
   assert.deepEqual(restoredFromEncrypted.hdnode.chainCode, chainCode);
 });
 
-test('secure password generator returns passwords that meet the wallet minimum', () => {
+test('secure password generator defaults to 64 high-entropy characters', () => {
   const password = generateSecurePassword();
-  assert.equal(Array.from(password).length, DEFAULT_SECURE_PASSWORD_LENGTH);
+  assert.equal(DEFAULT_SECURE_PASSWORD_LENGTH, 64);
+  assert.equal(Array.from(password).length, 64);
   assert.match(password, /^[A-Za-z0-9_-]+$/);
   assert.equal(Array.from(generateSecurePassword(16)).length, 16);
   assert.throws(

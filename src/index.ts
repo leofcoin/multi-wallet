@@ -33,7 +33,10 @@ export {
   PQ_PUBLIC_KEY_BYTES,
   PQ_SCHEME,
   PQ_SIGNATURE_BYTES,
+  PQ_WALLET_PROFILE_FORMAT,
+  PQ_WALLET_PROFILE_VERSION,
 } from './pq-wallet.js';
+export type { PqWalletProfile } from './pq-wallet.js';
 export { PQ_RECOVERY_FORMAT } from './pq-recovery.js';
 export {
   DEFAULT_SECURE_PASSWORD_LENGTH,
