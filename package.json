@@ -1,6 +1,6 @@
 {
   "name": "@leofcoin/multi-wallet",
-  "version": "6.0.0",
+  "version": "7.0.0",
   "description": "Post-quantum wallet with an isolated legacy migration path",
   "type": "module",
   "exports": {
