@@ -9,12 +9,15 @@ import multiWif from '@leofcoin/multi-wif';
 import { mnemonicToSeed, validateMnemonic } from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english.js';
 import HdNode from '../exports/hd-node.js';
-import MultiWallet, {
+import LegacyMultiWallet from '../exports/legacy.js';
+import {
   DEFAULT_SECURE_PASSWORD_LENGTH,
   generateSecurePassword,
   MIN_PASSWORD_LENGTH,
 } from '../exports/index.js';
 import config from './config.js';
+
+const MultiWallet = LegacyMultiWallet;
 
 test('existing wallet IDs import as watch-only wallets without changing their bytes', async () => {
   for (const [network, fixture] of Object.entries(config)) {
@@ -406,6 +409,13 @@ test('packed archive includes built public runtime and declarations', () => {
     cwd: fileURLToPath(new URL('..', import.meta.url)), encoding: 'utf8'
   }));
   const files = new Set(packed.files.map(({ path }) => path));
-  for (const entry of ['exports/index.js', 'exports/index.d.ts', 'exports/multi-node.js', 'exports/pq-wallet.js'])
+  for (const entry of [
+    'exports/index.js',
+    'exports/index.d.ts',
+    'exports/legacy.js',
+    'exports/legacy.d.ts',
+    'exports/multi-node.js',
+    'exports/pq-wallet.js',
+  ])
     assert.ok(files.has(entry), entry);
 });

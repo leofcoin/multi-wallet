@@ -5,12 +5,15 @@ import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
 import { scryptAsync } from "@noble/hashes/scrypt.js";
 import base58check from "@vandeurenglenn/base58check";
 import {
-  generateMnemonic,
   mnemonicToSeed,
   validateMnemonic,
 } from "@scure/bip39";
 import { wordlist } from "@scure/bip39/wordlists/english.js";
 import { assertPasswordLength } from "./password.js";
+import {
+  decodePqRecovery,
+  encodePqRecovery,
+} from "./pq-recovery.js";
 
 export const PQ_NETWORK = "leofcoin:pq";
 export const PQ_SCHEME = "ML-DSA-87:v1";
@@ -26,7 +29,8 @@ const BACKUP_SALT_LENGTH = 16;
 const BACKUP_IV_LENGTH = 12;
 const BACKUP_HEADER_LENGTH = BACKUP_MAGIC.length + 1;
 const BACKUP_CIPHERTEXT_MIN_LENGTH = 16;
-const KDF_SALT = "leofcoin:ML-DSA-87:v1";
+const ML_DSA_KEY_DERIVATION_DOMAIN = "leofcoin:ML-DSA-87:v1";
+const LFR2_SEED_DERIVATION_DOMAIN = "leofcoin:pq-recovery:LFR2:v1";
 const utf8 = new TextEncoder();
 const backupKdfOptions = {
   N: 2 ** 15,
@@ -217,7 +221,7 @@ async function decryptBackup(password: string, encoded: string): Promise<string>
   }
 }
 
-/** BIP39-backed ML-DSA-87 wallet for the experimental leofcoin:pq network. */
+/** LFR2-backed ML-DSA-87 wallet for the experimental leofcoin:pq network. */
 export default class PqWallet {
   readonly network = PQ_NETWORK;
   readonly scheme = PQ_SCHEME;
@@ -275,21 +279,59 @@ export default class PqWallet {
     return this.accounts;
   }
 
-  async generate(passphrase: string): Promise<string> {
+  async generate(): Promise<string> {
     this.#assertUnlocked();
-    assertBip39Passphrase(passphrase);
-    const mnemonic = generateMnemonic(wordlist, 256);
-    const seed = await mnemonicToSeed(mnemonic, passphrase);
+    if (arguments.length !== 0)
+      throw new TypeError("LFR2 recovery phrases do not use a passphrase");
+    const entropy = new Uint8Array(32);
+    let seed: Uint8Array | undefined;
     try {
+      globalThis.crypto.getRandomValues(entropy);
+      const phrase = encodePqRecovery(entropy, this.#accountIndex);
+      seed = hkdf(
+        sha512,
+        entropy,
+        utf8.encode(LFR2_SEED_DERIVATION_DOMAIN),
+        utf8.encode(this.network),
+        64,
+      );
       this.#installSeed(seed, this.#accountIndex);
+      return phrase;
     } finally {
-      seed.fill(0);
+      entropy.fill(0);
+      seed?.fill(0);
     }
-    return mnemonic;
   }
 
-  async recover(mnemonic: string, passphrase: string): Promise<void> {
+  async recover(mnemonic: string, passphrase?: string): Promise<void> {
     this.#assertUnlocked();
+    if (typeof mnemonic !== "string")
+      throw new TypeError("Invalid wallet recovery phrase");
+
+    const wordCount = mnemonic.trim().split(/\s+/).length;
+    if (wordCount === 30) {
+      if (passphrase !== undefined)
+        throw new TypeError("LFR2 recovery phrases do not use a passphrase");
+      const recovery = decodePqRecovery(mnemonic);
+      let seed: Uint8Array | undefined;
+      try {
+        seed = hkdf(
+          sha512,
+          recovery.entropy,
+          utf8.encode(LFR2_SEED_DERIVATION_DOMAIN),
+          utf8.encode(this.network),
+          64,
+        );
+        this.#installSeed(seed, recovery.accountIndex);
+      } finally {
+        recovery.entropy.fill(0);
+        seed?.fill(0);
+      }
+      return;
+    }
+    if (![12, 15, 18, 21, 24].includes(wordCount))
+      throw new TypeError("Invalid wallet recovery phrase length");
+
     assertBip39Passphrase(passphrase);
     if (!validateMnemonic(mnemonic, wordlist))
       throw new TypeError("Invalid BIP39 mnemonic");
@@ -332,6 +374,19 @@ export default class PqWallet {
     const secretKey = this.#secretKey;
     if (!secretKey) throw new Error("PQ wallet has no live private key");
     return ml_dsa87.sign(digest, secretKey, {
+      context: chainContext(this.#chainId),
+    });
+  }
+
+  async verify(signature: Uint8Array, digest: Uint8Array): Promise<boolean> {
+    if (!(signature instanceof Uint8Array) || signature.length !== PQ_SIGNATURE_BYTES)
+      throw new TypeError("Invalid ML-DSA-87 signature length");
+    if (!(digest instanceof Uint8Array) || digest.length !== 32)
+      throw new TypeError("PQ verification requires a 32-byte digest");
+    if (!this.#publicKey) throw new Error("PQ wallet is not initialized");
+    if (!this.#chainId)
+      throw new Error("PQ wallet requires a validated chain binding");
+    return ml_dsa87.verify(signature, digest, this.#publicKey, {
       context: chainContext(this.#chainId),
     });
   }
@@ -385,10 +440,10 @@ export default class PqWallet {
 
   #installSeed(seed: Uint8Array, accountIndex: number): void {
     if (!(seed instanceof Uint8Array) || seed.length !== 64)
-      throw new TypeError("A 64-byte BIP39 seed is required");
+      throw new TypeError("A 64-byte wallet seed is required");
     assertAccountIndex(accountIndex);
 
-    const salt = utf8.encode(KDF_SALT);
+    const salt = utf8.encode(ML_DSA_KEY_DERIVATION_DOMAIN);
     const info = utf8.encode(`${this.network}\0${accountIndex}`);
     const derived = hkdf(sha512, seed, salt, info, 32);
     const seedCopy = seed.slice();

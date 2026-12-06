@@ -1,5 +1,5 @@
 import MultiHDNode from './multi-node.js';
-import type MultiWallet from './index.js';
+import type MultiWallet from './legacy-wallet.js';
 import type { network } from './index.js';
 
 export default class HDAccount extends MultiHDNode {

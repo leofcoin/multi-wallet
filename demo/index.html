@@ -10,7 +10,7 @@
     <!-- <button type="button" name="button">select date </button> -->
     <script type="module" async>
 
-    import MultiWallet from '../dist/browser.js'
+    import MultiWallet, { generateSecurePassword } from '../dist/browser.js'
     import html from './../node_modules/custom-html-tag/src/html.js';
     import renderer from './../node_modules/custom-renderer/src/render.js';
 // document.querySelector('button').addEventListener('click', () => {
@@ -63,46 +63,28 @@
 
     let render = new Render();
 
-    let wallet = new MultiWallet('leofcoin:olivia')
-    const mnemonic = await wallet.generate();
-    wallet = new MultiWallet('leofcoin:olivia')
-    await wallet.recover(mnemonic)
-    const wif = wallet.wif;
-    const multiWIF = wallet.multiWIF;
-    const privateKey = wallet.privateKey;
-    const publicKey = wallet.publicKey;
-    const address = wallet.address;
-    const account = wallet.account(0);
-    const internal = account.internal(0).address;
-    const external = account.external(0).address;
-    const locked = await wallet.lock()
-    console.log(locked);
+    const wallet = new MultiWallet('leofcoin:pq', 0)
+    const recoveryPhrase = await wallet.generate();
+    const restored = new MultiWallet('leofcoin:pq')
+    await restored.recover(recoveryPhrase)
+    const publicKeyLength = restored.publicKey.length;
+    const address = await restored.address;
+    const encryptedBackup = await restored.export(generateSecurePassword());
 
     const template = html`
     <h1>MultiWallet</h1>
-    <h2>Mnemonic</h2>
-    <span>${'mnemonic'}</span>
-    <h2>Multi Wallet Import Format</h2>
-    <span>${'multiWIF'}</span>
-
-    <h2>publicKey</h2>
-    <span>${'publicKey'}</span>
-
-    <h2>privateKey</h2>
-    <span>${'privateKey'}</span>
-
-    <h2>address</h2>
+    <h2>LFR2 recovery phrase</h2>
+    <span>${'recoveryPhrase'}</span>
+    <h2>ML-DSA-87 public key bytes</h2>
+    <span>${'publicKeyLength'}</span>
+    <h2>PQ address</h2>
     <span>${'address'}</span>
-
-    <h2>account 0</h2>
-    <h3>Internal</h3>
-    <span>${'internal'}</span>
-    <h3>External</h3>
-    <span>${'external'}</span>
+    <h2>Encrypted backup</h2>
+    <span>${'encryptedBackup'}</span>
 
     <h2></h2>
     `;
-    // document.body.innerHTML = render.render(template({ mnemonic, wif, multiWIF, privateKey, publicKey, address, account, internal, external })).template;
+    // document.body.innerHTML = render.render(template({ recoveryPhrase, publicKeyLength, address, encryptedBackup })).template;
     </script>
   </body>
 </html>

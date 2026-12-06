@@ -1,4 +1,4 @@
-import MultiWallet from "../exports/index.js";
+import MultiWallet from "../exports/legacy.js";
 import config from "./config.js";
 import assert from "node:assert/strict";
 import test from "node:test";

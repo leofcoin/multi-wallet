@@ -1,8 +1,4 @@
-import base58check from '@vandeurenglenn/base58check';
-import typedArraySmartConcat from '@vandeurenglenn/typed-array-smart-concat';
-import MultiHDNode from './multi-node.js';
-import HDAccount from './hd-account.js';
-import HdNode from './hd-node.js';
+import PqWallet, { PQ_NETWORK } from './pq-wallet.js';
 
 export declare type network = {
   messagePrefix: string;
@@ -21,73 +17,15 @@ export declare type network = {
   testnet?: network;
 };
 
-class MultiWallet extends MultiHDNode {
-  constructor(network: string | network, hdnode?: HdNode) {
-    super(network, hdnode);
-  }
-
-  get id(): Promise<string> {
-    return base58check.encode(
-      typedArraySmartConcat([
-        new TextEncoder().encode(this.version.toString()),
-        this.publicKey,
-      ])
-    );
-  }
-
-  get multiWIF(): Promise<string> {
-    return this.toMultiWif();
-  }
-
-  get neutered(): HDAccount {
-    const network = this.networkName ?? this.network;
-    const neuteredWallet = new MultiWallet(network, this.hdnode.neutered);
-    return new HDAccount(
-      network,
-      neuteredWallet,
-      this.hdnode.depth,
-    );
-  }
-
-  /**
-   * @param {number} account - account to return chain for
-   * @return internal(addressIndex), external(addressIndex)
-   */
-  account(index: number): HDAccount {
-    return new HDAccount(this.networkName ?? this.network, this, index);
-  }
-
-  async fromAccount(
-    privateKey: Uint8Array,
-    depth: number,
-    network: string | network,
-  ): Promise<HDAccount> {
-    const wallet = new MultiWallet(network);
-    await wallet.fromPrivateKey(privateKey);
-    return new HDAccount(wallet.network, wallet, depth);
-  }
-
-  /**
-   * m / purpose' / coin_type' / account' / change / aadress_index
-   *
-   * see https://github.com/bitcoin/bips/blob/master/bip-0044.mediawiki
-   */
-  async derivePath(path: string): Promise<MultiWallet> {
-    return new MultiWallet(
-      this.networkName ?? this.network,
-      await this.hdnode.derivePath(path)
-    );
-  }
-
-  async derive(index: number): Promise<MultiWallet> {
-    return new MultiWallet(
-      this.networkName ?? this.network,
-      await this.hdnode.derive(index),
-    );
+class MultiWallet extends PqWallet {
+  constructor(network: string = PQ_NETWORK, accountIndex = 0) {
+    if (network !== PQ_NETWORK)
+      throw new TypeError(`Unsupported quantum-resistant network: ${network}`);
+    super(accountIndex);
   }
 }
 
-export { MultiWallet as default };
+export { MultiWallet as default, MultiWallet };
 export {
   default as PqWallet,
   PQ_ADDRESS_PREFIX,
@@ -96,6 +34,7 @@ export {
   PQ_SCHEME,
   PQ_SIGNATURE_BYTES,
 } from './pq-wallet.js';
+export { PQ_RECOVERY_FORMAT } from './pq-recovery.js';
 export {
   DEFAULT_SECURE_PASSWORD_LENGTH,
   generateSecurePassword,

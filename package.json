@@ -1,12 +1,16 @@
 {
   "name": "@leofcoin/multi-wallet",
-  "version": "5.0.0",
-  "description": "<version><codec><wallet>",
+  "version": "6.0.0",
+  "description": "Post-quantum wallet with an isolated legacy migration path",
   "type": "module",
   "exports": {
     ".": {
       "import": "./exports/index.js",
       "types": "./exports/index.d.ts"
+    },
+    "./legacy": {
+      "import": "./exports/legacy.js",
+      "types": "./exports/legacy.d.ts"
     }
   },
   "repository": "https://github.com/leofcoin/multi-wallet",
@@ -24,7 +28,9 @@
     "verify",
     "multi",
     "leofcoin",
-    "cryptocurrency"
+    "cryptocurrency",
+    "post-quantum",
+    "ml-dsa"
   ],
   "dependencies": {
     "@leofcoin/binary": "^1.1.0",
