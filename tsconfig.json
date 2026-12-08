@@ -6,10 +6,7 @@
     "outDir": "./exports",
     "rootDir": "./src",
     "declaration": true,
-    "types": [
-      "node",
-      "@leofcoin/crypto"
-    ]
+    "types": ["node"]
   },
   "include": [
     "./src/**/*"

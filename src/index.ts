@@ -1,22 +1,5 @@
 import PqWallet, { PQ_NETWORK } from './pq-wallet.js';
 
-export declare type network = {
-  messagePrefix: string;
-  version: number;
-  pubKeyHash: number;
-  scriptHash: number;
-  multiTxHash?: number;
-  payments?: {
-    version: number;
-    unspent: number;
-  };
-  coin_type?: number;
-  wif: number;
-  multiCodec: number;
-  bip32: { public: number; private: number };
-  testnet?: network;
-};
-
 class MultiWallet extends PqWallet {
   constructor(network: string = PQ_NETWORK, accountIndex = 0) {
     if (network !== PQ_NETWORK)
@@ -29,12 +12,15 @@ export { MultiWallet as default, MultiWallet };
 export {
   default as PqWallet,
   PQ_ADDRESS_PREFIX,
+  PQ_PAYMENT_PREFIX,
   PQ_NETWORK,
   PQ_PUBLIC_KEY_BYTES,
   PQ_SCHEME,
   PQ_SIGNATURE_BYTES,
   PQ_WALLET_PROFILE_FORMAT,
   PQ_WALLET_PROFILE_VERSION,
+  encodePqPaymentAddress,
+  decodePqPaymentAddress,
 } from './pq-wallet.js';
 export type { PqWalletProfile } from './pq-wallet.js';
 export { PQ_RECOVERY_FORMAT } from './pq-recovery.js';

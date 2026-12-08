@@ -68,7 +68,7 @@ export function encodePqRecovery(
 }
 
 export function decodePqRecovery(phrase: string): PqRecoveryData {
-  if (typeof phrase !== "string")
+  if (typeof phrase !== "string" || phrase.length > 4096)
     throw new TypeError("Invalid LFR2 recovery phrase");
 
   const words = phrase.normalize("NFKD").trim().toLowerCase().split(/\s+/);
