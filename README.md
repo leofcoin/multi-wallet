@@ -29,7 +29,7 @@ import MultiWallet, { generateSecurePassword } from '@leofcoin/multi-wallet';
 const wallet = new MultiWallet('leofcoin:pq', 0);
 const recoveryPhrase = await wallet.generate();
 wallet.bindChainId(chainId);
-const address = await wallet.address;
+const address = wallet.paymentAddress; // share this checksummed address
 const signature = await wallet.sign(transactionDigest);
 const valid = await wallet.verify(signature, transactionDigest);
 const backupPassword = generateSecurePassword();
@@ -42,37 +42,16 @@ the default wallet. Save `backupPassword` in a password manager or another
 secure place; do not generate it inline and discard it, or the encrypted
 backup cannot be opened later.
 
-## Legacy classical wallet
-
-Existing BIP32/secp256k1 wallets are isolated behind the explicit legacy
-subpath. This API remains for restoring or migrating existing classical
-wallets; it is **not quantum-resistant**.
-
-```js
-import { generateSecurePassword } from '@leofcoin/multi-wallet';
-import LegacyMultiWallet from '@leofcoin/multi-wallet/legacy';
-
-const wallet = new LegacyMultiWallet('leofcoin');
-const bip39Passphrase = generateSecurePassword();
-const mnemonic = await wallet.generate(bip39Passphrase);
-```
-
-Legacy mnemonic generation uses the English BIP39 wordlist with 256 bits of
-entropy (24 words), then derives classical BIP32/secp256k1 keys.
-`generate()` and `recover()` require an explicit BIP39 passphrase of at least
-12 characters; it must be identical during recovery. The same minimum applies
-to legacy wallet encryption and backup passwords.
-
 `generateSecurePassword()` creates a 64-character password using
 `crypto.getRandomValues` (384 bits of entropy). It accepts a custom length from
 12 to 1024 characters and throws if secure randomness is unavailable; it never
 falls back to `Math.random()`. Store the generated password securely; it is
 intentionally too long to memorize.
 
-The default wallet does not expose BIP32 account/address derivation, WIF, or
-MultiWIF. Use the legacy subpath only for existing classical chains and
-wallets. Moving funds to a PQ address requires the destination chain to accept
-ML-DSA-87 transactions.
+Version 8 removes classical wallets, BIP32, WIF, MultiWIF, and BIP39 recovery.
+Existing classical wallets and older BIP39 PQ recovery phrases cannot be
+restored using this version. Moving funds to a PQ address requires the destination
+chain to accept ML-DSA-87 transactions.
 
 ## Post-quantum recovery and keys
 
@@ -108,17 +87,35 @@ const signature = await wallet.sign(transactionDigest); // exactly 32 bytes
 const encryptedBackup = await wallet.export(walletPassword);
 ```
 
-`recover()` also accepts existing 24-word BIP39 phrases created by the former
-PQ wallet when given their original BIP39 passphrase. Those phrases do not
-encode an account index, so construct `PqWallet` with the original index before
-recovering them. New `LFR2` phrases encode their account index and do not use a
-separate passphrase. An encrypted seed backup can also restore the wallet with
-its separate backup password.
+`recover()` accepts only LFR2 phrases, which encode their account index and do
+not use a separate passphrase. An encrypted seed backup can also restore the
+wallet with its separate backup password.
+
+Share `wallet.paymentAddress`, not `wallet.selectedAccount`. The payment address
+uses the `LFC-PQ1:` prefix, a versioned SHA-256 checksum and uppercase Base32.
+`decodePqPaymentAddress()` validates it and returns the ML-DSA public key. The
+chain's internal `lfc-pq1:` account remains unchanged. A checksum detects
+accidental corruption; it does not authenticate the recipient or identify
+which PQ genesis to use. The resulting QR code is dense and may not scan on
+every device.
+
+`deriveBeaconStorageKey()` requires an unlocked wallet bound to a validated
+chain ID. It returns a disposable 32-byte secret scoped to that chain and
+account; callers must erase it after use and must never publish it. The key
+protects local experimental beacon records, not transactions or transport.
+
+The encoding after the prefix is the `@vandeurenglenn/base32` base-x encoding
+with alphabet `ABCDEFGHIJKLMNOPQRSTUVWXYZ234567` (not RFC 4648). Its bytes are
+the 2592-byte public key followed by SHA-256 of UTF-8
+`leofcoin:pq-payment-address:v1`, a zero byte, and the public key. Decoders
+require this exact canonical encoding.
 
 The password passed to `export()`, `import()`, `lock()`, or `unlock()` protects
 the encrypted backup using scrypt (N=2^15, r=8, p=1) and AES-256-GCM. Use a
 unique, high-entropy password; a password meeting only the 12-character
 minimum can still be guessable.
+Pending import, unlock, and lock operations fail if the wallet changes or is
+destroyed before they finish; retry using the current wallet state.
 
 ## Host passkey unlock
 

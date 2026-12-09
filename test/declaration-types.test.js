@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-test('generated wallet declarations resolve base58 types', () => {
+test('generated PQ wallet declarations expose the recovery API', () => {
   const fixture = fileURLToPath(new URL('./declaration-types.ts', import.meta.url))
   const project = fileURLToPath(new URL('..', import.meta.url))
   assert.doesNotThrow(() => execFileSync('npx', [

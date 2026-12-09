@@ -4,11 +4,7 @@ import { sha256, sha512 } from "@noble/hashes/sha2.js";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
 import { scryptAsync } from "@noble/hashes/scrypt.js";
 import base58check from "@vandeurenglenn/base58check";
-import {
-  mnemonicToSeed,
-  validateMnemonic,
-} from "@scure/bip39";
-import { wordlist } from "@scure/bip39/wordlists/english.js";
+import base32 from "@vandeurenglenn/base32";
 import { assertPasswordLength } from "./password.js";
 import {
   decodePqRecovery,
@@ -20,6 +16,7 @@ export const PQ_SCHEME = "ML-DSA-87:v1";
 export const PQ_ADDRESS_PREFIX = "lfc-pq1:";
 export const PQ_PUBLIC_KEY_BYTES = 2592;
 export const PQ_SIGNATURE_BYTES = 4627;
+export const PQ_PAYMENT_PREFIX = "LFC-PQ1:";
 export const PQ_WALLET_PROFILE_FORMAT = "leofcoin:pq-wallet-profile";
 export const PQ_WALLET_PROFILE_VERSION = 1;
 
@@ -31,9 +28,11 @@ const BACKUP_SALT_LENGTH = 16;
 const BACKUP_IV_LENGTH = 12;
 const BACKUP_HEADER_LENGTH = BACKUP_MAGIC.length + 1;
 const BACKUP_CIPHERTEXT_MIN_LENGTH = 16;
+const BACKUP_MAX_ENCODED_LENGTH = 8192;
 const ML_DSA_KEY_DERIVATION_DOMAIN = "leofcoin:ML-DSA-87:v1";
 const LFR2_SEED_DERIVATION_DOMAIN = "leofcoin:pq-recovery:LFR2:v1";
 const utf8 = new TextEncoder();
+const paymentDomain = utf8.encode("leofcoin:pq-payment-address:v1\0");
 const backupKdfOptions = {
   N: 2 ** 15,
   r: 8,
@@ -94,14 +93,36 @@ function assertBackupPassword(password: unknown): asserts password is string {
   assertPasswordLength(password, "Backup password");
 }
 
-function assertBip39Passphrase(passphrase: unknown): asserts passphrase is string {
-  assertPasswordLength(passphrase, "BIP39 passphrase");
-}
-
 function publicKeyAddress(publicKey: Uint8Array): string {
   if (publicKey.length !== PQ_PUBLIC_KEY_BYTES)
     throw new TypeError("Invalid ML-DSA-87 public key length");
   return PQ_ADDRESS_PREFIX + bytesToHex(publicKey);
+}
+
+export function encodePqPaymentAddress(publicKey: Uint8Array): string {
+  if (!(publicKey instanceof Uint8Array) || publicKey.length !== PQ_PUBLIC_KEY_BYTES)
+    throw new TypeError("Invalid ML-DSA-87 public key length");
+  const checksum = sha256.create().update(paymentDomain).update(publicKey).digest();
+  const payload = new Uint8Array(PQ_PUBLIC_KEY_BYTES + checksum.length);
+  payload.set(publicKey);
+  payload.set(checksum, PQ_PUBLIC_KEY_BYTES);
+  return PQ_PAYMENT_PREFIX + base32.encode(payload);
+}
+
+export function decodePqPaymentAddress(address: string): Uint8Array {
+  if (typeof address !== "string" || !address.startsWith(PQ_PAYMENT_PREFIX) ||
+      address.length > PQ_PAYMENT_PREFIX.length + 4200 ||
+      !/^[A-Z2-7]+$/.test(address.slice(PQ_PAYMENT_PREFIX.length)))
+    throw new TypeError("Invalid PQ payment address");
+  const encoded = address.slice(PQ_PAYMENT_PREFIX.length);
+  const payload = base32.decode(encoded);
+  if (payload.length !== PQ_PUBLIC_KEY_BYTES + 32 || base32.encode(payload) !== encoded)
+    throw new TypeError("Invalid PQ payment address");
+  const publicKey = payload.subarray(0, PQ_PUBLIC_KEY_BYTES);
+  const checksum = sha256.create().update(paymentDomain).update(publicKey).digest();
+  if (!checksum.every((byte, index) => byte === payload[PQ_PUBLIC_KEY_BYTES + index]))
+    throw new TypeError("Invalid PQ payment address checksum");
+  return publicKey.slice();
 }
 
 function chainContext(chainId: string): Uint8Array {
@@ -166,7 +187,7 @@ function parsePqWalletProfile(value: unknown): PqWalletProfile {
     typeof record.address !== "string" ||
     typeof record.encryptedBackup !== "string" ||
     record.encryptedBackup.length === 0 ||
-    record.encryptedBackup.length > 8192
+    record.encryptedBackup.length > BACKUP_MAX_ENCODED_LENGTH
   )
     throw new TypeError("Invalid PQ wallet profile");
 
@@ -248,6 +269,8 @@ async function encryptBackup(password: string, payload: string): Promise<string>
 }
 
 async function decryptBackup(password: string, encoded: string): Promise<string> {
+  if (typeof encoded !== "string" || encoded.length === 0 || encoded.length > BACKUP_MAX_ENCODED_LENGTH)
+    throw new TypeError("Invalid PQ wallet backup envelope");
   const { data } = await base58check.decode(encoded);
   const minimumLength =
     BACKUP_HEADER_LENGTH +
@@ -305,6 +328,7 @@ export default class PqWallet {
   #id: string | undefined;
   #chainId: string | undefined;
   #encrypted: string | undefined;
+  #revision = 0;
   locked = false;
 
   constructor(accountIndex = 0) {
@@ -335,6 +359,10 @@ export default class PqWallet {
   get publicKey(): Uint8Array {
     if (!this.#publicKey) throw new Error("PQ wallet is not initialized");
     return this.#publicKey.slice();
+  }
+
+  get paymentAddress(): string {
+    return encodePqPaymentAddress(this.publicKey);
   }
 
   get address(): Promise<string> {
@@ -375,43 +403,26 @@ export default class PqWallet {
     }
   }
 
-  async recover(mnemonic: string, passphrase?: string): Promise<void> {
+  async recover(mnemonic: string): Promise<void> {
     this.#assertUnlocked();
     if (typeof mnemonic !== "string")
       throw new TypeError("Invalid wallet recovery phrase");
-
-    const wordCount = mnemonic.trim().split(/\s+/).length;
-    if (wordCount === 30) {
-      if (passphrase !== undefined)
-        throw new TypeError("LFR2 recovery phrases do not use a passphrase");
-      const recovery = decodePqRecovery(mnemonic);
-      let seed: Uint8Array | undefined;
-      try {
-        seed = hkdf(
-          sha512,
-          recovery.entropy,
-          utf8.encode(LFR2_SEED_DERIVATION_DOMAIN),
-          utf8.encode(this.network),
-          64,
-        );
-        this.#installSeed(seed, recovery.accountIndex);
-      } finally {
-        recovery.entropy.fill(0);
-        seed?.fill(0);
-      }
-      return;
-    }
-    if (![12, 15, 18, 21, 24].includes(wordCount))
-      throw new TypeError("Invalid wallet recovery phrase length");
-
-    assertBip39Passphrase(passphrase);
-    if (!validateMnemonic(mnemonic, wordlist))
-      throw new TypeError("Invalid BIP39 mnemonic");
-    const seed = await mnemonicToSeed(mnemonic, passphrase);
+    if (arguments.length > 1)
+      throw new TypeError("LFR2 recovery phrases do not use a passphrase");
+    const recovery = decodePqRecovery(mnemonic);
+    let seed: Uint8Array | undefined;
     try {
-      this.#installSeed(seed, this.#accountIndex);
+      seed = hkdf(
+        sha512,
+        recovery.entropy,
+        utf8.encode(LFR2_SEED_DERIVATION_DOMAIN),
+        utf8.encode(this.network),
+        64,
+      );
+      this.#installSeed(seed, recovery.accountIndex);
     } finally {
-      seed.fill(0);
+      recovery.entropy.fill(0);
+      seed?.fill(0);
     }
   }
 
@@ -419,7 +430,14 @@ export default class PqWallet {
     chainContext(chainId);
     if (this.#chainId && this.#chainId !== chainId)
       throw new Error("PQ wallet is already bound to another chain");
-    this.#chainId = chainId;
+    if (!this.#chainId) {
+      this.#chainId = chainId;
+      this.#revision++;
+    }
+  }
+
+  get chainId(): string | undefined {
+    return this.#chainId;
   }
 
   async selectAccount(address: string): Promise<void> {
@@ -448,6 +466,19 @@ export default class PqWallet {
     return ml_dsa87.sign(digest, secretKey, {
       context: chainContext(this.#chainId),
     });
+  }
+
+  deriveBeaconStorageKey(): Uint8Array {
+    this.#assertLive();
+    if (!this.#secretKey || !this.#chainId)
+      throw new Error("PQ wallet requires a live key and validated chain binding");
+    return hkdf(
+      sha512,
+      this.#secretKey,
+      utf8.encode("leofcoin:pq-beacon-storage-key:v1"),
+      utf8.encode(`${this.network}\0${this.#chainId}\0${this.selectedAccount}`),
+      32,
+    );
   }
 
   async verify(signature: Uint8Array, digest: Uint8Array): Promise<boolean> {
@@ -500,6 +531,7 @@ export default class PqWallet {
     assertBackupPassword(password);
     this.#assertUnlocked();
     const profile = parsePqWalletProfile(value);
+    const revision = this.#revision;
     const candidate = new PqWallet(profile.accountIndex);
     try {
       await candidate.import(password, profile.encryptedBackup);
@@ -509,6 +541,7 @@ export default class PqWallet {
         candidate.selectedAccount !== profile.address
       )
         throw new TypeError("Encrypted PQ wallet backup does not match its profile");
+      this.#assertRevision(revision);
       this.#adopt(candidate);
     } finally {
       candidate.destroy();
@@ -518,10 +551,13 @@ export default class PqWallet {
   async lock(password: string): Promise<void> {
     assertBackupPassword(password);
     if (this.locked) return;
+    const revision = this.#revision;
     const encrypted = await this.export(password);
+    this.#assertRevision(revision);
     this.#encrypted = encrypted;
     this.#clearPrivateMaterial();
     this.locked = true;
+    this.#revision++;
   }
 
   async unlock(password: string): Promise<void> {
@@ -529,10 +565,10 @@ export default class PqWallet {
     if (!this.locked || !this.#encrypted)
       throw new Error("PQ wallet is not locked");
     await this.#restore(password, this.#encrypted);
-    this.locked = false;
   }
 
   destroy(): void {
+    this.#revision++;
     this.#clearPrivateMaterial();
     this.#publicKey = undefined;
     this.#selectedAccount = undefined;
@@ -550,7 +586,7 @@ export default class PqWallet {
     const salt = utf8.encode(ML_DSA_KEY_DERIVATION_DOMAIN);
     const info = utf8.encode(`${this.network}\0${accountIndex}`);
     const derived = hkdf(sha512, seed, salt, info, 32);
-    const seedCopy = seed.slice();
+    const seedCopy = Uint8Array.from(seed);
     let generatedSecret: Uint8Array | undefined;
     try {
       const { publicKey, secretKey } = ml_dsa87.keygen(derived);
@@ -564,6 +600,7 @@ export default class PqWallet {
       this.#selectedAccount = selectedAccount;
       this.#id = id;
       this.#accountIndex = accountIndex;
+      this.#revision++;
       generatedSecret = undefined;
     } catch (error) {
       seedCopy.fill(0);
@@ -591,14 +628,18 @@ export default class PqWallet {
     this.#encrypted = candidate.#encrypted;
     candidate.#encrypted = undefined;
     this.locked = false;
+    this.#revision++;
   }
 
   async #restore(password: string, encrypted: string): Promise<void> {
+    const revision = this.#revision;
     const payload = await decryptBackup(password, encrypted);
     const backup = parseBackup(payload);
     try {
+      this.#assertRevision(revision);
       this.#installSeed(backup.seed, backup.accountIndex);
       this.#encrypted = encrypted;
+      this.locked = false;
     } finally {
       backup.seed.fill(0);
     }
@@ -618,5 +659,10 @@ export default class PqWallet {
 
   #assertUnlocked(): void {
     if (this.locked) throw new Error("Wallet is locked");
+  }
+
+  #assertRevision(revision: number): void {
+    if (this.#revision !== revision)
+      throw new Error("PQ wallet changed while the operation was in progress");
   }
 }
