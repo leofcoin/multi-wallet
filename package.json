@@ -7,6 +7,18 @@
     ".": {
       "import": "./exports/index.js",
       "types": "./exports/index.d.ts"
+    },
+    "./pq-h2": {
+      "import": "./exports/pq-h2-wallet.js",
+      "types": "./exports/pq-h2-wallet.d.ts"
+    },
+    "./pq-h3": {
+      "import": "./exports/pq-h3-wallet.js",
+      "types": "./exports/pq-h3-wallet.d.ts"
+    },
+    "./pq-h3-address": {
+      "import": "./exports/pq-h3-address.js",
+      "types": "./exports/pq-h3-address.d.ts"
     }
   },
   "files": [
@@ -17,7 +29,17 @@
     "exports/pq-recovery.js",
     "exports/pq-recovery.d.ts",
     "exports/pq-wallet.js",
-    "exports/pq-wallet.d.ts"
+    "exports/pq-wallet.d.ts",
+    "exports/pq-h2-wallet.js",
+    "exports/pq-h2-wallet.d.ts",
+    "exports/pq-h2-signing.js",
+    "exports/pq-h2-signing.d.ts",
+    "exports/pq-h3-wallet.js",
+    "exports/pq-h3-wallet.d.ts",
+    "exports/pq-h3-address.js",
+    "exports/pq-h3-address.d.ts",
+    "exports/pq-h3-signing.js",
+    "exports/pq-h3-signing.d.ts"
   ],
   "repository": "https://github.com/leofcoin/multi-wallet",
   "author": "vandeurenglenn <vandeurenglenn@gmail.com>",
@@ -27,7 +49,7 @@
     "prepare": "npm run build",
     "build": "tsc",
     "prepack": "npm run build",
-    "test": "node --test test/pq-wallet.test.js test/declaration-types.test.js test/package.test.js"
+    "test": "node --test test/pq-wallet.test.js test/pq-h2-wallet.test.js test/pq-h3-wallet.test.js test/declaration-types.test.js test/package.test.js"
   },
   "keywords": [
     "wallet",

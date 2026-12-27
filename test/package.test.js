@@ -14,13 +14,13 @@ test('secure password generation remains available', () => {
 
 test('the published package exposes only the PQ wallet', async () => {
   const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
-  assert.deepEqual(Object.keys(manifest.exports), ['.'])
+  assert.deepEqual(Object.keys(manifest.exports), ['.', './pq-h2', './pq-h3', './pq-h3-address'])
   await assert.rejects(import('@leofcoin/multi-wallet/legacy'), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' })
   const [packed] = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {
     cwd: fileURLToPath(new URL('..', import.meta.url)), encoding: 'utf8'
   }))
   const files = packed.files.map(({ path }) => path)
-  for (const entry of ['index', 'password', 'pq-recovery', 'pq-wallet'])
+  for (const entry of ['index', 'password', 'pq-recovery', 'pq-wallet', 'pq-h2-wallet', 'pq-h2-signing', 'pq-h3-wallet', 'pq-h3-signing', 'pq-h3-address'])
     for (const extension of ['js', 'd.ts'])
       assert.ok(files.includes(`exports/${entry}.${extension}`), entry)
   assert.ok(files.every(path => !/^exports\/(?:legacy|hd-|multi-node|networks|testnets)/.test(path)))

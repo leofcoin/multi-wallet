@@ -219,7 +219,9 @@ function parsePqWalletProfile(value: unknown): PqWalletProfile {
   };
 }
 
-async function encryptBackup(password: string, payload: string): Promise<string> {
+/** Internal shared encrypted-envelope primitive; the profile supplies its exact magic. */
+export async function encryptBackup(password: string, payload: string, magic: Uint8Array = BACKUP_MAGIC): Promise<string> {
+  if (magic.length !== BACKUP_MAGIC.length) throw new TypeError("Invalid backup magic");
   const passwordBytes = utf8.encode(password);
   let payloadBytes: Uint8Array | undefined;
   let keyBytes: Uint8Array | undefined;
@@ -229,7 +231,7 @@ async function encryptBackup(password: string, payload: string): Promise<string>
     globalThis.crypto.getRandomValues(salt);
     globalThis.crypto.getRandomValues(iv);
     const header = new Uint8Array(BACKUP_HEADER_LENGTH);
-    header.set(BACKUP_MAGIC);
+    header.set(magic);
     header[BACKUP_MAGIC.length] = BACKUP_ENVELOPE_VERSION;
     payloadBytes = utf8.encode(payload);
     keyBytes = await scryptAsync(passwordBytes, salt, backupKdfOptions);
@@ -268,10 +270,14 @@ async function encryptBackup(password: string, payload: string): Promise<string>
   }
 }
 
-async function decryptBackup(password: string, encoded: string): Promise<string> {
+export async function decryptBackup(password: string, encoded: string, magic: Uint8Array = BACKUP_MAGIC, strictEnvelope = false): Promise<string> {
+  if (magic.length !== BACKUP_MAGIC.length) throw new TypeError("Invalid backup magic");
   if (typeof encoded !== "string" || encoded.length === 0 || encoded.length > BACKUP_MAX_ENCODED_LENGTH)
     throw new TypeError("Invalid PQ wallet backup envelope");
-  const { data } = await base58check.decode(encoded);
+  const { data, prefix } = await base58check.decode(encoded);
+  if (strictEnvelope && (prefix.length !== 2 || prefix[0] !== 48 || prefix[1] !== 48 ||
+      await base58check.encode(data) !== encoded))
+    throw new TypeError("Noncanonical H2 wallet backup envelope");
   const minimumLength =
     BACKUP_HEADER_LENGTH +
     BACKUP_SALT_LENGTH +
@@ -279,7 +285,7 @@ async function decryptBackup(password: string, encoded: string): Promise<string>
     BACKUP_CIPHERTEXT_MIN_LENGTH;
   if (
     data.length < minimumLength ||
-    !BACKUP_MAGIC.every((byte, index) => data[index] === byte) ||
+    !magic.every((byte, index) => data[index] === byte) ||
     data[BACKUP_MAGIC.length] !== BACKUP_ENVELOPE_VERSION
   )
     throw new TypeError("Invalid PQ wallet backup envelope");

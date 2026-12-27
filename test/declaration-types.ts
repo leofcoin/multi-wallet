@@ -34,3 +34,31 @@ void recoveredPqWallet
 void generatedPassword
 void minimumPasswordLength
 void pqRecoveryFormat
+
+import { PqH2Wallet, type PqH2Purpose, type PqH2WalletProfile } from '../exports/pq-h2-wallet.js'
+declare const h2: PqH2Wallet
+declare const h2Profile: PqH2WalletProfile
+const purpose: PqH2Purpose = 'transaction'
+const fullSignature: Uint8Array = h2.signPreimage(purpose,new Uint8Array())
+const fullVerified: boolean = h2.verifyPreimage(purpose,fullSignature,new Uint8Array())
+const fullImport: Promise<void> = h2.importProfile('password',h2Profile,'chainId')
+// @ts-expect-error H2 deliberately has no legacy digest signing API.
+h2.sign(new Uint8Array(32))
+// @ts-expect-error Explicit independently validated expected chain required.
+h2.importProfile('password',h2Profile)
+void fullVerified
+void fullImport
+
+import { PqH3Wallet, type PqH3WalletProfile } from '../exports/pq-h3-wallet.js'
+import { pqH3Address, pqH3BoundPublicKey } from '../exports/pq-h3-address.js'
+declare const h3: PqH3Wallet
+declare const h3Profile: PqH3WalletProfile
+const compactAddress: string = pqH3Address(h3.publicKey)
+const matchingPublicKey: Uint8Array = pqH3BoundPublicKey(compactAddress, h3.publicKey)
+const h3Import: Promise<void> = h3.importProfile('password', h3Profile, 'chainId')
+// @ts-expect-error H3 does not serialize duplicate wallet identifiers.
+h3Profile.walletId
+// @ts-expect-error H3 deliberately has no legacy digest signing API.
+h3.sign(new Uint8Array(32))
+void matchingPublicKey
+void h3Import
