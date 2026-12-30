@@ -5,7 +5,7 @@ import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
 import { assertPasswordLength } from "./password.js";
 import { encodePqRecovery, decodePqRecovery, PQ_RECOVERY_FORMAT } from "./recovery.js";
 import { encryptBackup, decryptBackup } from "./encrypted-backup.js";
-import { pqAddress, assertPqAddress } from "./address.js";
+import { pqAddress, assertPqAddress, decodePqAddress } from "./address.js";
 import { PQ_NETWORK, PQ_SCHEME, assertPqChainId, pqSignatureContext, snapshotPqSigningFrame, type PqPurpose } from "./signing.js";
 
 export { PQ_PROFILE, PQ_NETWORK, PQ_SCHEME, assertPqChainId, pqSignatureContext, type PqPurpose } from "./signing.js";
@@ -174,6 +174,21 @@ export class PqWallet {
     frame.set(hexToBytes(localPeer.slice(-128)),68);frame.set(hexToBytes(remotePeer.slice(-128)),132);
     frame.set(challenge,196);
     return ml_dsa87.sign(frame,this.#secret!,{context:utf8.encode("Leofcoin:H3:validator-peer:v1")});
+  }
+  /** Separate typed fresh gateway peer proof, never a transaction signature.
+   * Signer and verifier are the authenticated transport identities; the
+   * selected owner is the contract wallet, not a public routing identifier. */
+  authorizeGatewayPeer(role: "owner" | "client", owner: string, localPeer: string, remotePeer: string, challenge: Uint8Array): Uint8Array {
+    this.#live();
+    const chain = this.#bound();
+    const valid=(value:string)=>typeof value==="string"&&/^pq-peer1:[0-9a-f]{128}$/.test(value);
+    if((role!=="owner"&&role!=="client")||(role==="owner"&&owner!==this.selectedAccount)||!valid(localPeer)||!valid(remotePeer)||localPeer===remotePeer||!(challenge instanceof Uint8Array)||challenge.length!==64)
+      throw new TypeError("Invalid H3 gateway peer challenge");
+    const frame=new Uint8Array(309);
+    frame.set(utf8.encode("LGW1"));frame.set(hexToBytes(chain.slice(-128)),4);
+    frame.set(hexToBytes(localPeer.slice(-128)),68);frame.set(hexToBytes(remotePeer.slice(-128)),132);
+    frame.set(challenge,196);frame.set(decodePqAddress(owner),260);frame[308]=role==="owner"?0:1;
+    return ml_dsa87.sign(frame,this.#secret!,{context:utf8.encode("Leofcoin:H3:gateway-peer:v1")});
   }
   /** Preserve the released RC1 bounded, typed chat-device authorization. */
   authorizeChatDevice(signingKey: Uint8Array, encryptionKey: Uint8Array, issuedAt: number, expiresAt: number): Uint8Array {
