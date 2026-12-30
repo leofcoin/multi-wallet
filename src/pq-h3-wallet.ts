@@ -162,6 +162,40 @@ export class PqH3Wallet {
     const snap = snapshotPqH3SigningFrame(purpose, chain, preimage, validatorContract);
     return ml_dsa87.sign(snap, this.#secret!, { context: pqH3SignatureContext(chain) });
   }
+  /** Domain-separated proof of wallet ownership of one authenticated peer
+   * identity to one verifier, for a fresh verifier-generated challenge. */
+  authorizeValidatorPeer(localPeer: string, remotePeer: string, challenge: Uint8Array): Uint8Array {
+    this.#live();
+    const chain = this.#bound();
+    const valid=(value:string)=>typeof value==="string"&&/^pq-peer1:[0-9a-f]{128}$/.test(value);
+    if(!valid(localPeer)||!valid(remotePeer)||localPeer===remotePeer||!(challenge instanceof Uint8Array)||challenge.length!==64)
+      throw new TypeError("Invalid H3 validator peer challenge");
+    const frame=new Uint8Array(4+64*4);
+    frame.set(utf8.encode("LVP1"));frame.set(hexToBytes(chain.slice(-128)),4);
+    frame.set(hexToBytes(localPeer.slice(-128)),68);frame.set(hexToBytes(remotePeer.slice(-128)),132);
+    frame.set(challenge,196);
+    return ml_dsa87.sign(frame,this.#secret!,{context:utf8.encode("Leofcoin:H3:validator-peer:v1")});
+  }
+  /** Preserve the released RC1 bounded, typed chat-device authorization. */
+  authorizeChatDevice(signingKey: Uint8Array, encryptionKey: Uint8Array, issuedAt: number, expiresAt: number): Uint8Array {
+    this.#live();
+    const chain = this.#bound();
+    if (!(signingKey instanceof Uint8Array) || signingKey.length !== 2592 ||
+        !(encryptionKey instanceof Uint8Array) || encryptionKey.length !== 1568 ||
+        !Number.isSafeInteger(issuedAt) || !Number.isSafeInteger(expiresAt) ||
+        issuedAt < 1 || expiresAt <= issuedAt || expiresAt - issuedAt > 86400000 ||
+        Math.abs(Date.now() - issuedAt) > 60000 || expiresAt <= Date.now())
+      throw new TypeError("Invalid H3 chat device authorization");
+    const frame = new Uint8Array(4 + 64 + 16 + 2592 + 1568);
+    frame.set(utf8.encode("LHC1"));
+    frame.set(hexToBytes(chain.slice(-128)), 4);
+    const dates = new DataView(frame.buffer);
+    dates.setBigUint64(68, BigInt(issuedAt));
+    dates.setBigUint64(76, BigInt(expiresAt));
+    frame.set(signingKey, 84);
+    frame.set(encryptionKey, 2676);
+    return ml_dsa87.sign(frame, this.#secret!, { context: utf8.encode("Leofcoin:H3:chat-device:v1") });
+  }
   verifyPreimage(purpose: PqH3Purpose, signature: Uint8Array, preimage: Uint8Array, validatorContract?: string): boolean {
     const chain = this.#bound();
     if (!(signature instanceof Uint8Array) || signature.length !== PQ_SIGNATURE_BYTES) throw new TypeError("Invalid ML-DSA-87 signature length");

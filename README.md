@@ -204,6 +204,13 @@ production runtime or wallet UI takes this path. This is not a public release;
 new package versions, reviewed custody parameters and complete protocol
 migration remain required.
 
-### Compact H3 research wallet (offline, not activated)
+### Compact H3 research and testnet wallet
 
-The explicit `@leofcoin/multi-wallet/pq-h3` profile uses a distinct H3 chain and key/recovery/signing domain (LFR4 / LFH3). `selectedAccount` is a checksummed compact SHA3-384 digest (at most 76 characters); the 2592-byte ML-DSA-87 public key remains separate. The exported profile stores just the address, not a duplicate wallet ID or public key. An address validates syntax and checksum, not ownership: a verifier must recompute the full digest from its public-key witness and verify the full ML-DSA signature. `@leofcoin/multi-wallet/pq-h3-address` exposes the explicit codec and binding helpers. Existing H2 and v8 envelopes cannot be silently imported or rebound. This is a new research profile, not a deployed chain or a change to the default wallet.
+The explicit `@leofcoin/multi-wallet/pq-h3` profile uses a distinct H3 chain and key/recovery/signing domain (LFR4 / LFH3). `selectedAccount` is a checksummed compact SHA3-384 digest (at most 76 characters); the 2592-byte ML-DSA-87 public key remains separate. The exported profile stores just the address, not a duplicate wallet ID or public key. An address validates syntax and checksum, not ownership: a verifier must recompute the full digest from its public-key witness and verify the full ML-DSA signature. `@leofcoin/multi-wallet/pq-h3-address` exposes the explicit codec and binding helpers. Existing H2 and v8 envelopes cannot be silently imported or rebound. This explicit research/testnet profile is not mainnet-ready and does not change the default wallet.
+
+H3 additionally supports the typed admission and roster proof frames. `authorizeValidatorPeer(localPeer, remotePeer, challenge)` signs a distinct fixed-size challenge bound to the wallet chain and two authenticated peer identities; the verifier must generate a fresh 64-byte challenge, validate the full public-key/address binding and signature, and independently verify certified validator eligibility. Peer authentication is not authorization to vote. `authorizeChatDevice` remains a separate bounded, domain-separated authorization. Keep testnet custody separate from real funds.
+
+H3 v9 canonical account addresses use `lfc:` followed by the same checksummed
+SHA3-384 digest encoding. Earlier `lfc3` profiles belong to the previous H3
+testnet and are not accepted as v9 profiles. The full ML-DSA-87 public key
+and chain-specific signature witness remain required. No in-place migration.

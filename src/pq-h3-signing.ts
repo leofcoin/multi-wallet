@@ -78,10 +78,22 @@ export function snapshotPqH3SigningFrame(purpose: PqH3Purpose, chainId: string,
   // coordinates in a distinct LFC1 envelope. Only the fixed inner scope
   // prefix is recognized here; application consensus verifies the proof.
   const shape=messageCodes[purpose];
-  const messagePrefix = [...magic, 9, shape[1], ...stringField(shape[0])];
-  // LFC1 number fields have tag 4 followed by big-endian float64.
-  if(shape.length===3){const n=new Uint8Array(8);new DataView(n.buffer).setFloat64(0,shape[2],false);messagePrefix.push(4,...n); }
-  if (length <= messagePrefix.length || !messagePrefix.every((byte, index) => snap[offset + index] === byte))
-    throw new TypeError("Wrong H3 inner message codec or version");
+  type Shape=readonly [string,number,number?];
+  // Admission actions have their own bounded, typed discriminator. For the
+  // separately pinned admission chain, roster proofs add exactly one field
+  // to the existing proof shape. The chain and validator contract remain
+  // bound by the unchanged outer signing domain; legacy execution rejects
+  // the new inner forms. Nothing enables generic signing.
+  const shapes:Shape[]=purpose==="transaction"
+    ?[shape,["h3-admission:v1",6,0],["h3-admission:v1",6,1],["h3-admission:v1",6,2],["h3-deploy:v1",7]]
+    :[shape,[shape[0],shape[1]+1,shape.length===3?shape[2]:undefined]];
+  const matches=shapes.some(candidate=>{
+    const messagePrefix=[...magic,9,candidate[1],...stringField(candidate[0])];
+    if(candidate[2]!==undefined){
+      const n=new Uint8Array(8);new DataView(n.buffer).setFloat64(0,candidate[2],false);messagePrefix.push(4,...n);
+    }
+    return length>messagePrefix.length&&messagePrefix.every((byte,index)=>snap[offset+index]===byte);
+  });
+  if(!matches)throw new TypeError("Wrong H3 inner message codec or version");
   return snap;
 }
