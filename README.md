@@ -169,3 +169,48 @@ export default {
 
 ## LICENSE
 Copyright (c) 2019 vandeurenglenn
+
+## Separate H2 research wallet (local source candidate)
+
+The explicit `@leofcoin/multi-wallet/pq-h2` subpath exposes
+`PqH2Wallet`, an offline research-only successor provider. Ordinary v8 and
+its LFR2 recovery format, digest API and historical identities are unchanged.
+H2 uses distinct HKDF key/recovery domains, an LFR3-versioned 30-word
+research recovery phrase, the distinct LFH2 authenticated backup envelope,
+and encrypted profile metadata bound to its expected research chain.
+A recovery phrase is key recovery, not proof of chain trust: a recovered
+wallet must explicitly bind to an independently validated genesis. A
+bound wallet cannot rebind; import and unlock verify the encrypted chain
+and account identity. H2 has no ordinary 32-byte digest signing API.
+
+```ts
+import { PqH2Wallet } from '@leofcoin/multi-wallet/pq-h2'
+// Use only the isolated research profile. Supply actual canonical message bytes.
+const wallet = new PqH2Wallet()
+const researchRecovery = await wallet.generate()
+wallet.bindChainId(validatedResearchChainId)
+const signature = wallet.signPreimage('transaction', canonicalResearchFrame)
+```
+
+The six permitted purposes are transaction, producer, proposal, prevote,
+precommit and the distinct round-proposal envelope (full signed valid-round
+proof). Vote/proposal purposes also require the expected validator-contract
+ID. The wallet verifies the fixed inner scope prefix, not consensus authorization.
+The narrow validator matches the canonical LFC1 outer frame and correct
+inner message codec/version before signing the complete framed bytes using
+pure ML-DSA-87 with its exact chain context. It does not interpret transaction
+economics, verify user approval, or enforce consensus authorization. No
+production runtime or wallet UI takes this path. This is not a public release;
+new package versions, reviewed custody parameters and complete protocol
+migration remain required.
+
+### Compact H3 research and testnet wallet
+
+The explicit `@leofcoin/multi-wallet/pq-h3` profile uses a distinct H3 chain and key/recovery/signing domain (LFR4 / LFH3). `selectedAccount` is a checksummed compact SHA3-384 digest (at most 76 characters); the 2592-byte ML-DSA-87 public key remains separate. The exported profile stores just the address, not a duplicate wallet ID or public key. An address validates syntax and checksum, not ownership: a verifier must recompute the full digest from its public-key witness and verify the full ML-DSA signature. `@leofcoin/multi-wallet/pq-h3-address` exposes the explicit codec and binding helpers. Existing H2 and v8 envelopes cannot be silently imported or rebound. This explicit research/testnet profile is not mainnet-ready and does not change the default wallet.
+
+H3 additionally supports the typed admission and roster proof frames. `authorizeValidatorPeer(localPeer, remotePeer, challenge)` signs a distinct fixed-size challenge bound to the wallet chain and two authenticated peer identities; the verifier must generate a fresh 64-byte challenge, validate the full public-key/address binding and signature, and independently verify certified validator eligibility. Peer authentication is not authorization to vote. `authorizeChatDevice` remains a separate bounded, domain-separated authorization. Keep testnet custody separate from real funds.
+
+H3 v9 canonical account addresses use `lfc:` followed by the same checksummed
+SHA3-384 digest encoding. Earlier `lfc3` profiles belong to the previous H3
+testnet and are not accepted as v9 profiles. The full ML-DSA-87 public key
+and chain-specific signature witness remain required. No in-place migration.
