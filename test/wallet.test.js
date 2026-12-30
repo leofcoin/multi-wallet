@@ -85,3 +85,19 @@ test('H3 validator peer challenge is typed, chain-bound, and refuses malformed e
   await w.lock(password);assert.throws(()=>w.authorizeValidatorPeer(a,b,challenge))
  }finally{derived.fill(0);w.destroy()}
 })
+
+test('gateway wallet proofs bind chain, role, owner, exact peers and fresh challenge, with typed transaction actions only',async()=>{
+ const w=PqWallet.fromSeed(seed(),4),owner=PqWallet.fromSeed(seed(),5),a='pq-peer1:'+'ab'.repeat(64),b='pq-peer1:'+'cd'.repeat(64),challenge=Buffer.alloc(64,27)
+ const {ml_dsa87}=await import('@noble/post-quantum/ml-dsa.js')
+ const typed=(count,code)=>{const n=Buffer.alloc(9);n[0]=4;n.writeDoubleBE(code,1);const body=Buffer.concat([magic,Buffer.of(9,count),str('h3-gateway-access:v1'),n,Buffer.of(8,1,1)]);return Buffer.concat([magic,Buffer.of(9,5),str(PQ_PROFILE),str('signature:transaction'),str(chain),str(''),Buffer.of(8),uvar(body.length),body])}
+ try{
+  w.bindChainId(chain);owner.bindChainId(chain)
+  for(const kind of [0,1,2])assert.equal(w.signPreimage('transaction',typed(8,kind)).length,4627)
+  assert.throws(()=>w.signPreimage('transaction',typed(9,1)));assert.throws(()=>w.signPreimage('transaction',typed(8,3)))
+  const frame=Buffer.concat([Buffer.from('LGW1'),Buffer.from(chain.slice(-128),'hex'),Buffer.from(a.slice(-128),'hex'),Buffer.from(b.slice(-128),'hex'),challenge,decodePqAddress(owner.selectedAccount),Buffer.of(1)])
+  const sig=w.authorizeGatewayPeer('client',owner.selectedAccount,a,b,challenge),context=Buffer.from('Leofcoin:H3:gateway-peer:v1');assert.equal(sig.length,4627);assert(ml_dsa87.verify(sig,frame,w.publicKey,{context}))
+  for(const index of [4,68,132,196,260,308]){const changed=Buffer.from(frame);changed[index]^=1;assert(!ml_dsa87.verify(sig,changed,w.publicKey,{context}))}
+  assert.throws(()=>w.authorizeGatewayPeer('owner',owner.selectedAccount,a,b,challenge));assert.throws(()=>w.authorizeGatewayPeer('client',owner.selectedAccount,a,a,challenge));assert.throws(()=>w.authorizeGatewayPeer('client',owner.selectedAccount,a,b,challenge.subarray(1)))
+  await w.lock(password);assert.throws(()=>w.authorizeGatewayPeer('client',owner.selectedAccount,a,b,challenge))
+ }finally{w.destroy();owner.destroy()}
+})

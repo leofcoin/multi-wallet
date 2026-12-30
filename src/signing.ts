@@ -85,7 +85,7 @@ export function snapshotPqSigningFrame(purpose: PqPurpose, chainId: string,
   // bound by the unchanged outer signing domain; legacy execution rejects
   // the new inner forms. Nothing enables generic signing.
   const shapes:Shape[]=purpose==="transaction"
-    ?[shape,["h3-admission:v1",6,0],["h3-admission:v1",6,1],["h3-admission:v1",6,2],["h3-deploy:v1",7]]
+    ?[shape,["h3-admission:v1",6,0],["h3-admission:v1",6,1],["h3-admission:v1",6,2],["h3-deploy:v1",7],["h3-gateway-access:v1",8,0],["h3-gateway-access:v1",8,1],["h3-gateway-access:v1",8,2]]
     :[shape,[shape[0],shape[1]+1,shape.length===3?shape[2]:undefined]];
   const matches=shapes.some(candidate=>{
     const messagePrefix=[...magic,9,candidate[1],...stringField(candidate[0])];
