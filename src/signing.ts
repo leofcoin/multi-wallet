@@ -1,7 +1,7 @@
 /** Exact research-only full-preimage frame. Not a general application decoder. */
-export const PQ_H3_PROFILE = "leofcoin:research:pq-h3:sha3-512:account-sha3-384:ml-dsa87-pure:v1";
-export const PQ_H3_NETWORK = "leofcoin:pq-research-h3";
-export const PQ_H3_SCHEME = "ML-DSA-87:pure:h3-research:v1";
+export const PQ_PROFILE = "leofcoin:research:pq-h3:sha3-512:account-sha3-384:ml-dsa87-pure:v1";
+export const PQ_NETWORK = "leofcoin:pq-research-h3";
+export const PQ_SCHEME = "ML-DSA-87:pure:h3-research:v1";
 const utf8 = new TextEncoder();
 const magic = Uint8Array.of(0x4c, 0x46, 0x43, 1);
 const MAX_CONTENT = 1024 * 1024;
@@ -15,7 +15,7 @@ const messageCodes = Object.freeze({
   precommit: ["h3-vote:v1", 6, 2],
   "round-proposal": ["h3-round-proposal:v1", 7]
 } as const);
-export type PqH3Purpose = keyof typeof messageCodes;
+export type PqPurpose = keyof typeof messageCodes;
 
 function assertId(value: unknown, kind: "chain" | "contract"): asserts value is string {
   const prefix = "lfc-pq-research-h3:" + kind + ":";
@@ -23,9 +23,9 @@ function assertId(value: unknown, kind: "chain" | "contract"): asserts value is 
       !value.startsWith(prefix) || !/^[0-9a-f]{128}$/.test(value.slice(prefix.length)))
     throw new TypeError("Invalid H3 research " + kind + " ID");
 }
-export function assertPqH3ChainId(value: unknown): asserts value is string { assertId(value, "chain"); }
-export function pqH3SignatureContext(chainId: string): Uint8Array {
-  assertPqH3ChainId(chainId);
+export function assertPqChainId(value: unknown): asserts value is string { assertId(value, "chain"); }
+export function pqSignatureContext(chainId: string): Uint8Array {
+  assertPqChainId(chainId);
   const bytes = utf8.encode("Leofcoin:research:h3:ML-DSA-87:pure:v1:" + chainId);
   if (bytes.length > 255) throw new TypeError("Invalid H3 context length");
   return bytes;
@@ -47,9 +47,9 @@ function stringField(value: string): number[] {
  * bounded variable bytes field is parsed; the wallet does not deserialize
  * application objects or decide authorization/transaction semantics.
  */
-export function snapshotPqH3SigningFrame(purpose: PqH3Purpose, chainId: string,
+export function snapshotPqSigningFrame(purpose: PqPurpose, chainId: string,
   preimage: Uint8Array, validatorContract?: string): Uint8Array {
-  assertPqH3ChainId(chainId);
+  assertPqChainId(chainId);
   if (typeof purpose !== "string" || !Object.hasOwn(messageCodes, purpose))
     throw new TypeError("Invalid H3 signature purpose");
   const isVote = purpose === "proposal" || purpose === "prevote" || purpose === "precommit" || purpose === "round-proposal";
@@ -58,7 +58,7 @@ export function snapshotPqH3SigningFrame(purpose: PqH3Purpose, chainId: string,
   if (!(preimage instanceof Uint8Array) || preimage.length > MAX_CONTENT + 1024 || preimage.length === 0)
     throw new TypeError("Invalid bounded H3 preimage");
   const snap = Uint8Array.from(preimage);
-  const prefix = [...magic, 9, 5, ...stringField(PQ_H3_PROFILE), ...stringField("signature:" + purpose),
+  const prefix = [...magic, 9, 5, ...stringField(PQ_PROFILE), ...stringField("signature:" + purpose),
     ...stringField(chainId), ...stringField(isVote ? validatorContract! : ""), 8];
   if (snap.length <= prefix.length || !prefix.every((byte, index) => snap[index] === byte))
     throw new TypeError("Noncanonical or mismatching H3 signing frame");
