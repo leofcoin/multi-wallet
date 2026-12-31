@@ -158,7 +158,7 @@ export class PqWallet {
   signPreimage(purpose: PqPurpose, preimage: Uint8Array, validatorContract?: string): Uint8Array {
     this.#live();
     const chain = this.#bound();
-    const snap = snapshotPqSigningFrame(purpose, chain, preimage, validatorContract);
+    const snap = snapshotPqSigningFrame(purpose, chain, preimage, validatorContract,this.selectedAccount);
     return ml_dsa87.sign(snap, this.#secret!, { context: pqSignatureContext(chain) });
   }
   /** Domain-separated proof of wallet ownership of one authenticated peer
@@ -213,7 +213,7 @@ export class PqWallet {
   verifyPreimage(purpose: PqPurpose, signature: Uint8Array, preimage: Uint8Array, validatorContract?: string): boolean {
     const chain = this.#bound();
     if (!(signature instanceof Uint8Array) || signature.length !== PQ_SIGNATURE_BYTES) throw new TypeError("Invalid ML-DSA-87 signature length");
-    const snap = snapshotPqSigningFrame(purpose, chain, preimage, validatorContract);
+    const snap = snapshotPqSigningFrame(purpose, chain, preimage, validatorContract,this.selectedAccount);
     return ml_dsa87.verify(Uint8Array.from(signature), snap, this.#public!, { context: pqSignatureContext(chain) });
   }
   async export(passwordValue: string): Promise<string> {
