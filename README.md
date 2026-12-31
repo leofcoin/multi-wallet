@@ -109,3 +109,16 @@ security audit or a claim that mainnet is ready.
 ## License
 
 MIT
+
+### Certified checkpoint signing (10.2.0 candidate)
+
+The `checkpoint` validator-only `signPreimage` / `verifyPreimage` purpose
+accepts exactly the canonical `h3-post-state-checkpoint:v1` thirteen-field
+frame under the existing chain and validator-contract signing domain. It
+validates canonical integer/length encodings, chain and block scope, bounded
+state chunk manifest, sorted unique ML-DSA-87 next-roster keys and their
+recomputed roster digest. It does not expose a generic signer or authorize a
+checkpoint by itself: validators must derive the actual complete finalized
+state independently and persist their anti-equivocation decision before
+signing. Existing wallet identity, recovery, encrypted profiles, signatures
+and other purposes are unchanged. Public chain activation is separate.
