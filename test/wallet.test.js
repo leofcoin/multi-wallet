@@ -101,3 +101,20 @@ test('gateway wallet proofs bind chain, role, owner, exact peers and fresh chall
   await w.lock(password);assert.throws(()=>w.authorizeGatewayPeer('client',owner.selectedAccount,a,b,challenge))
  }finally{w.destroy();owner.destroy()}
 })
+
+test('checkpoint typed validator purpose parses exactly 13 canonical fields and binds full state/next roster',async()=>{
+ const wallets=Array.from({length:4},(_,i)=>PqWallet.fromSeed(seed(),11+i)).sort((a,b)=>a.selectedAccount<b.selectedAccount?-1:1),w=wallets[0],contract='lfc-pq-research-h3:contract:'+'56'.repeat(64),block='lfc-pq-research-h3:block:'+'78'.repeat(64)
+ const bytes=x=>Buffer.concat([Buffer.of(8),uvar(x.length),x]),big=n=>Buffer.concat([Buffer.of(5),uvar(n)]),num=n=>{const b=Buffer.alloc(9);b[0]=4;b.writeDoubleBE(n,1);return b},array=fields=>Buffer.concat([magic,Buffer.of(9,fields.length),...fields]),keyArray=Buffer.concat([Buffer.of(9,4),...wallets.map(x=>bytes(Buffer.from(x.publicKey)))])
+ const roster=epoch=>createHash('sha3-512').update(array([str('h3-roster:v1'),str(chain),big(epoch),keyArray])).digest('hex')
+ const fields=[str('h3-post-state-checkpoint:v1'),str(chain),str('ab'.repeat(64)),big(7),str(block),big(1),str(roster(1)),str(roster(2)),keyArray,str('h3-state:v1'),num(200000),num(2),bytes(Buffer.alloc(64,27))]
+ const frame=(body=array(fields),purpose='checkpoint',scope=chain,domain=contract)=>array([str(PQ_PROFILE),str('signature:'+purpose),str(scope),str(domain),bytes(body)])
+ try{
+  w.bindChainId(chain);const preimage=frame(),signature=w.signPreimage('checkpoint',preimage,contract),{ml_dsa87}=await import('@noble/post-quantum/ml-dsa.js')
+  assert.equal(signature.length,4627);assert(ml_dsa87.verify(signature,preimage,w.publicKey,{context:pqSignatureContext(chain)}));assert(w.verifyPreimage('checkpoint',signature,preimage,contract))
+  const changed=Buffer.from(preimage);changed[changed.length-1]^=1;assert(!w.verifyPreimage('checkpoint',signature,changed,contract))
+  const replace=(index,value)=>array(fields.map((f,i)=>i===index?value:f))
+  for(const body of [array(fields.slice(0,-1)),array([...fields,bytes(Buffer.of(0))]),replace(1,str(other)),replace(3,Buffer.of(5,0x87,0)),replace(4,str('invalid')),replace(7,str('00'.repeat(64))),replace(8,Buffer.concat([Buffer.of(9,4),...Array.from({length:4},()=>bytes(Buffer.from(w.publicKey)))])),replace(9,str('h3-state:v2')),replace(10,num(0)),replace(11,num(1)),replace(12,bytes(Buffer.alloc(63)))])assert.throws(()=>w.signPreimage('checkpoint',frame(body),contract))
+  assert.throws(()=>w.signPreimage('checkpoint',frame(),undefined));assert.throws(()=>w.signPreimage('checkpoint',frame(undefined,'checkpoint',other),contract));assert.throws(()=>w.signPreimage('checkpoint',frame(undefined,'checkpoint',chain,other),contract));assert.throws(()=>w.signPreimage('transaction',frame(undefined,'transaction',chain,'')))
+  await w.lock(password);assert.throws(()=>w.signPreimage('checkpoint',preimage,contract))
+ }finally{wallets.forEach(x=>x.destroy())}
+})
