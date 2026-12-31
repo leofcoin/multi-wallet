@@ -1,6 +1,6 @@
 {
   "name": "@leofcoin/multi-wallet",
-  "version": "10.0.0",
+  "version": "10.1.0",
   "description": "Canonical compact post-quantum wallet for Leofcoin",
   "type": "module",
   "exports": {
